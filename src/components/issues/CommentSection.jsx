@@ -9,13 +9,11 @@ import Button from '../ui/Button'
 import { commentSchema } from '../../utils/validators'
 import { timeAgo } from '../../utils/formatters'
 import { issueService } from '../../services/issueService'
-import { userService } from '../../services/userService'
 import { useAuth } from '../../context/AuthContext'
 
 export default function CommentSection({ issueId }) {
   const { user } = useAuth()
   const [comments, setComments] = useState([])
-  const [authors, setAuthors] = useState({})
   const [loading, setLoading] = useState(true)
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(commentSchema) })
 
@@ -27,10 +25,6 @@ export default function CommentSection({ issueId }) {
     setLoading(true)
     const data = await issueService.getComments(issueId)
     setComments(data)
-    const ids = [...new Set(data.map((c) => c.authorId))]
-    const map = {}
-    await Promise.all(ids.map(async (id) => { map[id] = await userService.getUserById(id) }))
-    setAuthors(map)
     setLoading(false)
   }
 
@@ -69,13 +63,12 @@ export default function CommentSection({ issueId }) {
       ) : (
         <ul className="space-y-4">
           {comments.map((c) => {
-            const author = authors[c.authorId]
             return (
               <li key={c.id} className="flex gap-3">
-                <Avatar src={author?.avatar} name={author?.name || 'User'} size="sm" />
+                <Avatar name={c.authorName || 'User'} size="sm" />
                 <div className="flex-1 rounded-xl bg-slate-50 px-3.5 py-2.5 dark:bg-slate-800/60">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{author?.name || 'CivicFix User'}</p>
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">{c.authorName || 'CivicFix User'}</p>
                     <div className="flex items-center gap-2">
                       <span className="text-xs text-slate-400">{timeAgo(c.createdAt)}</span>
                       {user?.id === c.authorId && (

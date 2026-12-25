@@ -10,16 +10,16 @@ import AppRoutes from './routes/AppRoutes'
 export default function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <ThemeProvider>
           <NotificationProvider>
             <IssueProvider>
               <AppRoutes />
               <Toaster position="top-right" richColors closeButton />
             </IssueProvider>
           </NotificationProvider>
-        </AuthProvider>
-      </ThemeProvider>
+        </ThemeProvider>
+      </AuthProvider>
     </ErrorBoundary>
   )
 }

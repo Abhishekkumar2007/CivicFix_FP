@@ -8,8 +8,8 @@ export const loginSchema = z.object({
 export const registerSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
   email: z.string().min(1, 'Email is required').email('Enter a valid email address'),
-  password: z.string().min(6, 'Password must be at least 6 characters'),
-  confirmPassword: z.string().min(6, 'Please confirm your password'),
+  password: z.string().min(10, 'Password must be at least 10 characters'),
+  confirmPassword: z.string().min(10, 'Please confirm your password'),
   city: z.string().min(1, 'Please select your city'),
 }).refine((data) => data.password === data.confirmPassword, {
   message: "Passwords don't match",

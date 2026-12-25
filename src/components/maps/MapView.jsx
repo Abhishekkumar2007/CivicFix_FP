@@ -40,7 +40,7 @@ function FitBounds({ issues }) {
 
 export default function MapView({ issues = [], center = [26.8467, 80.9462], zoom = 6, height = '100%', fitToIssues = true }) {
   const navigate = useNavigate()
-  const categoryName = (id) => CATEGORIES.find((c) => c.id === id)?.name || id
+  const categoryName = (issue) => issue.categoryName || CATEGORIES.find((c) => c.id === issue.category)?.name || issue.category
 
   return (
     <div style={{ height }} className="overflow-hidden rounded-2xl">
@@ -56,7 +56,7 @@ export default function MapView({ issues = [], center = [26.8467, 80.9462], zoom
               <div className="w-56 p-3">
                 <p className="font-mono text-xs font-semibold text-civic-600">{issue.id}</p>
                 <p className="mt-1 line-clamp-2 text-sm font-semibold text-slate-900">{issue.title}</p>
-                <p className="mt-1 text-xs text-slate-500">{categoryName(issue.category)} · {issue.city}</p>
+                <p className="mt-1 text-xs text-slate-500">{categoryName(issue)} · {issue.city}</p>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <PriorityBadge priority={issue.priority} />
                   <StatusBadge status={issue.status} />

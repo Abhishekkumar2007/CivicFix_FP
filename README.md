@@ -1,10 +1,10 @@
-# CivicFix
+﻿# CivicFix
 
 ### Report. Track. Fix.
 
 CivicFix is a civic-tech platform that lets citizens report local infrastructure problems — potholes, broken streetlights, garbage, water leakage, drainage issues, open manholes, and more — and track them transparently until resolution.
 
-This is a **frontend-only** implementation: there is no backend server. All data is simulated with realistic mock data and persisted in the browser via `localStorage`, behind a Promise-based service layer designed to be swapped for real API calls later without touching the UI.
+The React frontend uses a Node.js API connected to Supabase PostgreSQL. Accounts, reports, comments, votes, follows, and notifications are stored in the database.
 
 ---
 
@@ -23,7 +23,7 @@ CivicFix gives citizens a fast reporting flow (photo + location + description), 
 - **Interactive map** (React Leaflet + OpenStreetMap) with priority-colored markers, popups, and filters
 - **Multi-step Report Issue flow** — category → details → drag-and-drop photo upload → location (GPS simulation / map pin / search) → review → submit
 - **Issue Detail page** — image gallery, status timeline, comments, upvote, follow, share
-- **Authentication simulation** — login/register/logout with 3 demo roles (Citizen, Authority, Admin), stored in `localStorage`
+- **Accounts** — registration, server-side sessions, hashed passwords, and role-based staff access
 - **Citizen dashboard** — stats, charts, recent reports, nearby issues, notifications
 - **My Reports** — searchable/filterable/paginated table (responsive to cards on mobile)
 - **Citizen profile** — editable profile, Civic Impact Score, levels, and badges (gamification)
@@ -51,12 +51,12 @@ Run the app locally (see below) to explore the UI — it's best experienced live
 - React Leaflet + Leaflet + OpenStreetMap (maps — no API key required)
 - Framer Motion (animation)
 - Sonner (toasts)
-- Context API + `localStorage` (state & persistence)
+- React Context API, Node.js API, Supabase PostgreSQL
 
 ## Architecture
 
 ```
-UI Components  →  Context Providers  →  Services (Promise-based)  →  localStorage
+UI components → Context providers → API services → Node API → Supabase PostgreSQL
 ```
 
 Every data operation goes through a **service** (`src/services/*.js`) that returns a `Promise`, mimicking a real API client:
@@ -75,42 +75,46 @@ This means swapping to a real backend later is a matter of rewriting the interna
 src/
 ├── components/       # ui/, common/, layout/, issues/, maps/, charts/, dashboard/, forms/
 ├── pages/            # public/, auth/, citizen/, authority/, admin/
-├── data/             # mock data generators
+├── data/             # category and city definitions
 ├── context/          # Auth, Issue, Notification, Theme
 ├── hooks/            # useDebounce, useMediaQuery, useClickOutside, useCountUp
 ├── routes/           # AppRoutes, ProtectedRoute, RoleRoute
-├── services/         # authService, issueService, userService, notificationService,
-│                     # analyticsService, auditService, seed
-├── utils/            # storage, formatters, validators, helpers (incl. priority calculator)
-├── constants/        # roles, statuses, priorities, categories, cities, storage keys
+├── services/         # API clients for auth, issues, settings, analytics, and admin data
+├── utils/            # formatters, validators, helpers
+├── constants/        # roles, statuses, priorities, default categories, cities
+server/               # API and PostgreSQL schema
 ├── App.jsx
 ├── main.jsx
 └── index.css
 ```
 
-## Demo Credentials
-
-| Role      | Email                        | Password      |
-|-----------|-------------------------------|---------------|
-| Citizen   | `citizen@civicfix.demo`       | `password123` |
-| Authority | `authority@civicfix.demo`     | `password123` |
-| Admin     | `admin@civicfix.demo`         | `password123` |
-
-The login page also has one-tap buttons to autofill these.
+Create a citizen account from the registration page. Set `CIVICFIX_ADMIN_EMAIL` and a unique `CIVICFIX_ADMIN_PASSWORD` in `.env` to provision the first administrator on API startup. Demo accounts are disabled by default.
 
 ## Installation
+
+Requires Node.js 22.9 or newer.
 
 ```bash
 npm install
 ```
 
+Copy `.env.example` to `.env`, then paste your Supabase PostgreSQL connection string into `DATABASE_URL`.
+
 ## Running Locally
+
+Start the API in one terminal:
+
+```bash
+npm run server
+```
+
+Start the frontend in another terminal:
 
 ```bash
 npm run dev
 ```
 
-Then open the printed local URL (typically `http://localhost:5173`).
+Open `http://localhost:5173`.
 
 ## Building for Production
 
@@ -119,35 +123,14 @@ npm run build
 npm run preview   # optional: preview the production build locally
 ```
 
-## Mock Data
+## Supabase setup
 
-On first load, `src/services/seed.js` seeds `localStorage` once with:
+1. In Supabase, click **Connect** in your project and copy the PostgreSQL URI. This is a long-running Node API, so use **Direct connection** when reachable; otherwise use **Session pooler**.
+2. Copy `.env.example` to `.env` and paste the URI into `DATABASE_URL`. URL-encode special characters in the database password. Keep `.env` private and out of Git.
+3. Stop any old API process, then run `npm run server`. The API applies `server/schema.sql` on startup.
+4. Run `npm run dev` in another terminal. Register a citizen account, and set the admin environment variables before starting the API if an administrator account is needed.
 
-- 58 realistic civic issues across 9 Indian cities (Bareilly, Lucknow, Delhi, Noida, Kanpur, Gorakhpur, Varanasi, Prayagraj, Agra)
-- 15+ citizen users, 5 authority accounts, 1 admin
-- 10 municipal departments, 12 issue categories
-- Seeded comments and notifications
-
-Because seeding only happens once (`civicfix_seeded_v1` flag), your changes (new reports, upvotes, status updates, etc.) persist across refreshes. Use **Admin → Settings → Reset Platform Data** to restore the original dataset at any time.
-
-## LocalStorage Architecture
-
-A small reusable utility (`src/utils/storage.js`) wraps `localStorage` with safe JSON parsing — corrupted or missing data never crashes the app; it falls back to sane defaults. All persisted keys live under a single `STORAGE_KEYS` map in `src/constants/index.js` for easy auditing.
-
-## Frontend Authentication
-
-Auth is fully simulated: `authService` checks credentials against the seeded user list, stores the "session" (the current user object, minus password) in `localStorage`, and every route is guarded client-side via `ProtectedRoute` / `RoleRoute`. There is no token, server session, or real security — **do not** use this pattern in production without a real backend.
-
-## Future Backend Integration
-
-To connect a real backend (e.g. Spring Boot, Node/Express):
-
-1. Replace the internals of each function in `src/services/*.js` with real `fetch`/`axios` calls to your API — keep the same function signatures and return shapes.
-2. Replace `authService`'s localStorage session with real JWT/cookie-based auth.
-3. Remove `src/services/seed.js` and the mock data files once your backend supplies real data.
-4. Everything else — components, pages, contexts, routing — needs no changes, since they only ever talk to the service layer.
-
-An `.env.example` is included as a placeholder for a future `VITE_API_BASE_URL`.
+The previous SQLite files are not imported into Supabase. There are no demo accounts or sample reports. Configure a unique administrator account before exposing the service publicly, and set up database backups and monitoring in Supabase.
 
 ## Future Improvements
 

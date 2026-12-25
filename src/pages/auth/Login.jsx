@@ -10,7 +10,6 @@ import Input from '../../components/ui/Input'
 import Button from '../../components/ui/Button'
 import { loginSchema } from '../../utils/validators'
 import { useAuth } from '../../context/AuthContext'
-import { DEMO_ACCOUNTS } from '../../constants'
 
 const roleHome = { CITIZEN: '/dashboard', AUTHORITY: '/authority', ADMIN: '/admin' }
 
@@ -18,7 +17,7 @@ export default function Login() {
   const { login } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
-  const { register, handleSubmit, setValue, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(loginSchema) })
+  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(loginSchema) })
   const [serverError, setServerError] = useState('')
 
   async function onSubmit(data) {
@@ -31,11 +30,6 @@ export default function Login() {
     } catch (err) {
       setServerError(err.message)
     }
-  }
-
-  function fillDemo(acc) {
-    setValue('email', acc.email)
-    setValue('password', acc.password)
   }
 
   return (
@@ -53,17 +47,6 @@ export default function Login() {
             <Button type="submit" className="w-full" icon={LogIn} loading={isSubmitting}>Log In</Button>
           </form>
 
-          <div className="mt-6 border-t border-slate-100 pt-5 dark:border-slate-800">
-            <p className="mb-3 text-center text-xs font-medium text-slate-400">Quick demo access</p>
-            <div className="grid grid-cols-3 gap-2">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <button key={acc.role} onClick={() => fillDemo(acc)} type="button"
-                  className="rounded-lg border border-slate-200 px-2 py-2 text-xs font-medium text-slate-600 hover:border-civic-400 hover:text-civic-600 dark:border-slate-700 dark:text-slate-300">
-                  {acc.role}
-                </button>
-              ))}
-            </div>
-          </div>
         </Card>
         <p className="mt-6 text-center text-sm text-slate-500 dark:text-slate-400">
           Don't have an account? <Link to="/register" className="font-medium text-civic-600 hover:underline">Register</Link>

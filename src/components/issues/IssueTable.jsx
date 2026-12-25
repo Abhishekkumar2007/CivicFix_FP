@@ -10,7 +10,7 @@ import EmptyState from '../ui/EmptyState'
 import { Inbox } from 'lucide-react'
 
 export default function IssueTable({ issues, loading, actions, selectable = false, selected = [], onToggleSelect, onToggleSelectAll }) {
-  const categoryName = (id) => CATEGORIES.find((c) => c.id === id)?.name || id
+  const categoryName = (issue) => issue.categoryName || CATEGORIES.find((c) => c.id === issue.category)?.name || issue.category
 
   if (!loading && issues.length === 0) {
     return <EmptyState icon={Inbox} title="No issues found" description="Try adjusting your filters or search terms." />
@@ -52,7 +52,7 @@ export default function IssueTable({ issues, loading, actions, selectable = fals
                     <Link to={`/issue/${issue.id}`} className="line-clamp-1 font-medium text-slate-800 hover:text-civic-600 dark:text-slate-200">{issue.title}</Link>
                     <p className="text-xs text-slate-400">{issue.city}</p>
                   </td>
-                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{categoryName(issue.category)}</td>
+                  <td className="px-4 py-3 text-slate-600 dark:text-slate-400">{categoryName(issue)}</td>
                   <td className="px-4 py-3"><PriorityBadge priority={issue.priority} /></td>
                   <td className="px-4 py-3"><StatusBadge status={issue.status} /></td>
                   <td className="px-4 py-3 text-slate-500 dark:text-slate-400">{formatDate(issue.reportedAt)}</td>
@@ -78,7 +78,7 @@ export default function IssueTable({ issues, loading, actions, selectable = fals
                   <Link to={`/issue/${issue.id}`} aria-label="View issue" className="text-slate-400"><Eye className="h-4 w-4" /></Link>
                 </div>
                 <Link to={`/issue/${issue.id}`} className="mt-1 block truncate font-medium text-slate-800 dark:text-slate-200">{issue.title}</Link>
-                <p className="text-xs text-slate-400">{categoryName(issue.category)} · {issue.city} · {formatDate(issue.reportedAt)}</p>
+                <p className="text-xs text-slate-400">{categoryName(issue)} · {issue.city} · {formatDate(issue.reportedAt)}</p>
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   <PriorityBadge priority={issue.priority} />
                   <StatusBadge status={issue.status} />

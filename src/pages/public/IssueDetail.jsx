@@ -149,7 +149,7 @@ export default function IssueDetail() {
               <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-100">Report Details</h3>
               <dl className="mt-3 space-y-2.5 text-sm">
                 <div className="flex justify-between"><dt className="text-slate-400">Report ID</dt><dd className="font-mono font-medium text-slate-700 dark:text-slate-300">{issue.id}</dd></div>
-                <div className="flex justify-between"><dt className="text-slate-400">Category</dt><dd className="font-medium text-slate-700 dark:text-slate-300">{category?.name}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-400">Category</dt><dd className="font-medium text-slate-700 dark:text-slate-300">{issue.categoryName || category?.name || issue.category}</dd></div>
                 <div className="flex justify-between"><dt className="text-slate-400">Priority</dt><dd><PriorityBadge priority={issue.priority} /></dd></div>
                 <div className="flex justify-between"><dt className="text-slate-400">Status</dt><dd><StatusBadge status={issue.status} /></dd></div>
               </dl>

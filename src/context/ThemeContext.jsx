@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react'
-import { getStoredData, setStoredData } from '../utils/storage'
-import { STORAGE_KEYS } from '../constants'
+import { settingsService } from '../services/settingsService'
+import { useAuth } from './AuthContext'
 
 const ThemeContext = createContext(null)
 
@@ -12,14 +12,20 @@ function resolveTheme(pref) {
 }
 
 export function ThemeProvider({ children }) {
-  const [preference, setPreference] = useState(() => getStoredData(STORAGE_KEYS.THEME, 'system'))
-  const [resolved, setResolved] = useState(() => resolveTheme(getStoredData(STORAGE_KEYS.THEME, 'system')))
+  const { user, loading } = useAuth()
+  const [preference, setPreference] = useState('system')
+  const [resolved, setResolved] = useState(() => resolveTheme('system'))
+
+  useEffect(() => {
+    if (loading) return
+    if (!user) { setPreference('system'); return }
+    settingsService.get().then((settings) => setPreference(settings.theme || 'system')).catch(() => setPreference('system'))
+  }, [user, loading])
 
   useEffect(() => {
     const next = resolveTheme(preference)
     setResolved(next)
     document.documentElement.classList.toggle('dark', next === 'dark')
-    setStoredData(STORAGE_KEYS.THEME, preference)
   }, [preference])
 
   useEffect(() => {
@@ -34,10 +40,13 @@ export function ThemeProvider({ children }) {
     return () => mq.removeEventListener('change', handler)
   }, [preference])
 
-  const setTheme = useCallback((pref) => setPreference(pref), [])
+  const setTheme = useCallback((pref) => {
+    setPreference(pref)
+    if (user) settingsService.update({ theme: pref }).catch(() => {})
+  }, [user])
   const toggleTheme = useCallback(() => {
-    setPreference((prev) => (resolveTheme(prev) === 'dark' ? 'light' : 'dark'))
-  }, [])
+    setTheme(resolveTheme(preference) === 'dark' ? 'light' : 'dark')
+  }, [preference, setTheme])
 
   return (
     <ThemeContext.Provider value={{ preference, resolved, setTheme, toggleTheme }}>

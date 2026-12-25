@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useNavigate } from 'react-router-dom'
@@ -23,6 +23,7 @@ import { CATEGORIES, CITIES } from '../../constants'
 import { useAuth } from '../../context/AuthContext'
 import { useIssues } from '../../context/IssueContext'
 import { classNames, calculatePriority } from '../../utils/helpers'
+import { categoryService } from '../../services/categoryService'
 
 const ICONS = { Construction, Route, Lightbulb, Trash2, Droplets, Waves, CircleDashed, TrafficCone, DoorClosed, Ban, Footprints, MoreHorizontal }
 const STEPS = ['Category', 'Details', 'Photos', 'Location', 'Review']
@@ -33,11 +34,14 @@ export default function ReportIssue() {
   const navigate = useNavigate()
   const [step, setStep] = useState(0)
   const [category, setCategory] = useState('')
+  const [categories, setCategories] = useState(CATEGORIES)
   const [images, setImages] = useState([])
   const [location, setLocation] = useState({ lat: null, lng: null, address: '', city: '', state: '' })
   const [locationMethod, setLocationMethod] = useState('map')
   const [submitted, setSubmitted] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => { categoryService.getAll().then((items) => setCategories(items.filter((item) => item.enabled))).catch(() => {}) }, [])
 
   const { register, handleSubmit, watch, formState: { errors }, trigger } = useForm({ resolver: zodResolver(issueDetailsSchema) })
   const details = watch()
@@ -114,7 +118,7 @@ export default function ReportIssue() {
           <Card className="mt-6 w-full p-5 text-left">
             <dl className="space-y-2.5 text-sm">
               <div className="flex justify-between"><dt className="text-slate-400">Report ID</dt><dd className="font-mono font-semibold text-civic-600">{submitted.id}</dd></div>
-              <div className="flex justify-between"><dt className="text-slate-400">Category</dt><dd className="font-medium text-slate-700 dark:text-slate-300">{CATEGORIES.find((c) => c.id === submitted.category)?.name}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-400">Category</dt><dd className="font-medium text-slate-700 dark:text-slate-300">{categories.find((c) => c.id === submitted.category)?.name || submitted.category}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-400">Priority</dt><dd><PriorityBadge priority={priority} /></dd></div>
               <div className="flex justify-between"><dt className="text-slate-400">Location</dt><dd className="font-medium text-slate-700 dark:text-slate-300">{submitted.city}</dd></div>
               <div className="flex justify-between"><dt className="text-slate-400">Status</dt><dd><StatusBadge status={submitted.status} /></dd></div>
@@ -159,7 +163,7 @@ export default function ReportIssue() {
               <h2 className="font-semibold text-slate-900 dark:text-white">Select a category</h2>
               <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">What kind of issue are you reporting?</p>
               <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {CATEGORIES.map((c) => {
+                {categories.map((c) => {
                   const Icon = ICONS[c.icon] || MoreHorizontal
                   return (
                     <button key={c.id} onClick={() => setCategory(c.id)} type="button"
@@ -232,7 +236,7 @@ export default function ReportIssue() {
               <div className="mt-4 space-y-4">
                 <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
                   <p className="text-xs text-slate-400">Category</p>
-                  <p className="font-medium text-slate-800 dark:text-slate-200">{CATEGORIES.find((c) => c.id === category)?.name}</p>
+                  <p className="font-medium text-slate-800 dark:text-slate-200">{categories.find((c) => c.id === category)?.name || category}</p>
                 </div>
                 <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
                   <p className="text-xs text-slate-400">Title</p>

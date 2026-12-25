@@ -8,7 +8,25 @@ export default function ImageUploader({ images, onChange, max = 5 }) {
   const inputRef = useRef(null)
   const [dragging, setDragging] = useState(false)
 
-  function handleFiles(fileList) {
+  async function imageData(file) {
+    const bitmap = await createImageBitmap(file)
+    const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height))
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    let quality = 0.76
+    let dataUrl = canvas.toDataURL('image/webp', quality)
+    while (dataUrl.length > 300_000 && quality > 0.4) {
+      quality -= 0.1
+      dataUrl = canvas.toDataURL('image/webp', quality)
+    }
+    if (dataUrl.length > 300_000) throw new Error(`${file.name} could not be compressed small enough. Try a smaller photo.`)
+    return dataUrl
+  }
+
+  async function handleFiles(fileList) {
     const files = Array.from(fileList)
     const room = max - images.length
     if (room <= 0) { toast.error(`You can upload up to ${max} images.`); return }
@@ -16,9 +34,14 @@ export default function ImageUploader({ images, onChange, max = 5 }) {
     for (const file of files.slice(0, room)) {
       const err = validateImageFile(file)
       if (err) { toast.error(err); continue }
-      accepted.push({ file, url: URL.createObjectURL(file), id: `${file.name}-${Date.now()}-${Math.random()}` })
+      accepted.push(file)
     }
-    if (accepted.length) onChange([...images, ...accepted])
+    const processed = await Promise.all(accepted.map(async (file) => {
+      try { return { file, url: await imageData(file), id: `${file.name}-${Date.now()}-${Math.random()}` } }
+      catch (error) { toast.error(error.message); return null }
+    }))
+    const ready = processed.filter(Boolean)
+    if (ready.length) onChange([...images, ...ready])
   }
 
   function removeImage(id) {

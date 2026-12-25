@@ -76,28 +76,6 @@ export const CITIES = [
   { name: 'Agra', state: 'Uttar Pradesh', lat: 27.1767, lng: 78.0081 },
 ]
 
-export const DEMO_ACCOUNTS = [
-  { email: 'citizen@civicfix.demo', password: 'password123', role: ROLES.CITIZEN },
-  { email: 'authority@civicfix.demo', password: 'password123', role: ROLES.AUTHORITY },
-  { email: 'admin@civicfix.demo', password: 'password123', role: ROLES.ADMIN },
-]
-
-export const STORAGE_KEYS = {
-  USERS: 'civicfix_users',
-  CURRENT_USER: 'civicfix_current_user',
-  ISSUES: 'civicfix_issues',
-  NOTIFICATIONS: 'civicfix_notifications',
-  COMMENTS: 'civicfix_comments',
-  DEPARTMENTS: 'civicfix_departments',
-  CATEGORIES: 'civicfix_categories',
-  THEME: 'civicfix_theme',
-  UPVOTES: 'civicfix_upvotes',
-  FOLLOWS: 'civicfix_follows',
-  AUDIT_LOG: 'civicfix_audit_log',
-  SETTINGS: 'civicfix_settings',
-  SEEDED: 'civicfix_seeded_v1',
-}
-
 export const IMPACT_POINTS = {
   REPORT: 50,
   RESOLVED: 100,

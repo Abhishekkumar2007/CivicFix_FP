@@ -13,7 +13,7 @@ import StatusBadge from '../../components/ui/StatusBadge'
 import PriorityBadge from '../../components/ui/PriorityBadge'
 import { useCountUp } from '../../hooks/useCountUp'
 import { issueService } from '../../services/issueService'
-import { CATEGORIES } from '../../constants'
+import { categoryService } from '../../services/categoryService'
 import { formatDate } from '../../utils/formatters'
 
 const ICONS = { Construction, Route, Lightbulb, Trash2, Droplets, Waves, CircleDashed, TrafficCone, DoorClosed, Ban, Footprints, MoreHorizontal }
@@ -47,8 +47,8 @@ export default function Landing() {
 
   useEffect(() => {
     issueService.getIssues({ sortBy: 'resolved' }).then((data) => setRecentResolved(data.slice(0, 3)))
-    issueService.getIssues().then((data) => {
-      setCategoryStats(CATEGORIES.map((c) => ({ ...c, count: data.filter((i) => i.category === c.id).length })))
+    Promise.all([issueService.getIssues(),categoryService.getAll()]).then(([data,categories]) => {
+      setCategoryStats(categories.filter((category)=>category.enabled).map((c) => ({ ...c, count: data.filter((i) => i.category === c.id).length })))
     })
   }, [])
 

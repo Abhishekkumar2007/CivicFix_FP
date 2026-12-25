@@ -13,17 +13,19 @@ import Button from '../../components/ui/Button'
 import { profileSchema } from '../../utils/validators'
 import { useAuth } from '../../context/AuthContext'
 import { issueService } from '../../services/issueService'
-import { mockDepartments } from '../../data/mockDepartments'
+import { departmentService } from '../../services/departmentService'
 import { formatDate } from '../../utils/formatters'
 
 export default function AuthorityProfile() {
   const { user, updateUser } = useAuth()
   const [editing, setEditing] = useState(false)
   const [stats, setStats] = useState({ assigned: 0, resolved: 0 })
-  const dept = mockDepartments.find((d) => d.id === user.department)
+  const [departments, setDepartments] = useState([])
+  const dept = departments.find((d) => d.id === user.department)
   const { register, handleSubmit, formState: { isSubmitting } } = useForm({ resolver: zodResolver(profileSchema), defaultValues: { name: user.name, city: user.city, bio: user.bio || '' } })
 
   useEffect(() => {
+    departmentService.getAll().then(setDepartments)
     issueService.getIssues().then((all) => {
       const mine = all.filter((i) => i.assignedAuthority === user.id)
       setStats({ assigned: mine.length, resolved: mine.filter((i) => ['RESOLVED', 'CLOSED'].includes(i.status)).length })

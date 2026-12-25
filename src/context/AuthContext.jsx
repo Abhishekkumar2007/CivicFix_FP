@@ -1,6 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react'
 import { authService } from '../services/authService'
-import { seedIfNeeded } from '../services/seed'
 
 const AuthContext = createContext(null)
 
@@ -9,11 +8,10 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    seedIfNeeded()
     authService.getCurrentUser().then((u) => {
       setUser(u)
       setLoading(false)
-    })
+    }).catch(() => setLoading(false))
   }, [])
 
   const login = useCallback(async (email, password) => {

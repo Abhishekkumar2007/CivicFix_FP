@@ -12,9 +12,8 @@ import Input from '../../components/ui/Input'
 import Switch from '../../components/ui/Switch'
 import ConfirmDialog from '../../components/ui/ConfirmDialog'
 import { categorySchema } from '../../utils/validators'
-import { getStoredData, setStoredData } from '../../utils/storage'
-import { STORAGE_KEYS } from '../../constants'
 import { issueService } from '../../services/issueService'
+import { categoryService } from '../../services/categoryService'
 
 const ICONS = { Construction, Route, Lightbulb, Trash2: Trash2Icon, Droplets, Waves, CircleDashed, TrafficCone, DoorClosed, Ban, Footprints, MoreHorizontal }
 
@@ -26,45 +25,43 @@ export default function AdminCategories() {
   const [confirmDelete, setConfirmDelete] = useState(null)
   const { register, handleSubmit, reset, formState: { errors, isSubmitting } } = useForm({ resolver: zodResolver(categorySchema) })
 
-  function load() {
-    setCategories(getStoredData(STORAGE_KEYS.CATEGORIES, []))
-    issueService.getIssues().then((issues) => {
+  async function load() {
+    try {
+      const [savedCategories, issues] = await Promise.all([categoryService.getAll(), issueService.getIssues()])
+      setCategories(savedCategories)
       const c = {}
       issues.forEach((i) => { c[i.category] = (c[i.category] || 0) + 1 })
       setCounts(c)
-    })
+    } catch (error) { toast.error(error.message) }
   }
   useEffect(() => { load() }, [])
 
   function openAdd() { setEditing(null); reset({ name: '', icon: 'MoreHorizontal' }); setModalOpen(true) }
   function openEdit(cat) { setEditing(cat); reset({ name: cat.name, icon: cat.icon }); setModalOpen(true) }
 
-  function onSubmit(data) {
-    let next
-    if (editing) {
-      next = categories.map((c) => (c.id === editing.id ? { ...c, ...data } : c))
-      toast.success('Category updated.')
-    } else {
-      const id = data.name.toLowerCase().replace(/\s+/g, '-')
-      next = [...categories, { id, name: data.name, icon: data.icon, enabled: true, order: categories.length }]
-      toast.success('Category added.')
-    }
-    setCategories(next)
-    setStoredData(STORAGE_KEYS.CATEGORIES, next)
-    setModalOpen(false)
+  async function onSubmit(data) {
+    try {
+      if (editing) await categoryService.update(editing.id, data)
+      else await categoryService.create(data)
+      toast.success(editing ? 'Category updated.' : 'Category added.')
+      setModalOpen(false)
+      await load()
+    } catch (error) { toast.error(error.message) }
   }
 
-  function toggleEnabled(cat) {
-    const next = categories.map((c) => (c.id === cat.id ? { ...c, enabled: !c.enabled } : c))
-    setCategories(next)
-    setStoredData(STORAGE_KEYS.CATEGORIES, next)
+  async function toggleEnabled(cat) {
+    try {
+      const updated = await categoryService.update(cat.id, { enabled: !cat.enabled })
+      setCategories((items) => items.map((item) => item.id === cat.id ? updated : item))
+    } catch (error) { toast.error(error.message) }
   }
 
-  function handleDelete() {
-    const next = categories.filter((c) => c.id !== confirmDelete)
-    setCategories(next)
-    setStoredData(STORAGE_KEYS.CATEGORIES, next)
-    toast.success('Category deleted.')
+  async function handleDelete() {
+    try {
+      await categoryService.remove(confirmDelete)
+      setCategories((items) => items.filter((c) => c.id !== confirmDelete))
+      toast.success('Category deleted.')
+    } catch (error) { toast.error(error.message) }
     setConfirmDelete(null)
   }
 

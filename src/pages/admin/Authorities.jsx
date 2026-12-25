@@ -5,14 +5,16 @@ import Card from '../../components/ui/Card'
 import Avatar from '../../components/ui/Avatar'
 import { analyticsService } from '../../services/analyticsService'
 import { userService } from '../../services/userService'
-import { mockDepartments } from '../../data/mockDepartments'
+import { departmentService } from '../../services/departmentService'
 
 export default function AdminAuthorities() {
   const [perf, setPerf] = useState([])
   const [authorities, setAuthorities] = useState({})
+  const [departments, setDepartments] = useState([])
 
   useEffect(() => {
     analyticsService.getAuthorityPerformance().then(setPerf)
+    departmentService.getAll().then(setDepartments)
     userService.getAuthorities().then((list) => {
       const map = {}
       list.forEach((a) => { map[a.id] = a })
@@ -26,7 +28,7 @@ export default function AdminAuthorities() {
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         {perf.map((p) => {
           const a = authorities[p.id]
-          const dept = mockDepartments.find((d) => d.id === p.department)
+          const dept = departments.find((d) => d.id === p.department)
           return (
             <Card key={p.id} className="p-5">
               <div className="flex items-center gap-3">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import DashboardLayout from '../../components/layout/DashboardLayout'
 import { citizenNav, authorityNav, adminNav } from '../../components/layout/sidebarConfigs'
@@ -8,20 +8,25 @@ import Select from '../../components/ui/Select'
 import ThemeToggle from '../../components/layout/ThemeToggle'
 import Button from '../../components/ui/Button'
 import { useAuth } from '../../context/AuthContext'
-import { getStoredData, setStoredData } from '../../utils/storage'
-import { STORAGE_KEYS, ROLES } from '../../constants'
+import { ROLES } from '../../constants'
+import { settingsService } from '../../services/settingsService'
 
 export default function Settings() {
   const { user } = useAuth()
-  const [settings, setSettings] = useState(() => getStoredData(STORAGE_KEYS.SETTINGS, { language: 'en', emailNotifications: true, pushNotifications: true }))
+  const [settings, setSettings] = useState({ language: 'en', emailNotifications: true, pushNotifications: true })
 
   const navItems = user.role === ROLES.ADMIN ? adminNav : user.role === ROLES.AUTHORITY ? authorityNav : citizenNav
 
-  function update(key, value) {
-    const next = { ...settings, [key]: value }
-    setSettings(next)
-    setStoredData(STORAGE_KEYS.SETTINGS, next)
-    toast.success('Settings updated.')
+  useEffect(() => {
+    settingsService.get().then(setSettings).catch((error) => toast.error(error.message))
+  }, [])
+
+  async function update(key, value) {
+    try {
+      const next = await settingsService.update({ [key]: value })
+      setSettings(next)
+      toast.success('Settings updated.')
+    } catch (error) { toast.error(error.message) }
   }
 
   return (

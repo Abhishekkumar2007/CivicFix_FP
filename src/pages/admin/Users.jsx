@@ -12,6 +12,7 @@ import Pagination from '../../components/ui/Pagination'
 import { TableRowSkeleton } from '../../components/ui/Skeleton'
 import { useAuth } from '../../context/AuthContext'
 import { userService } from '../../services/userService'
+import { departmentService } from '../../services/departmentService'
 import { useDebounce } from '../../hooks/useDebounce'
 import { paginate } from '../../utils/helpers'
 import { formatDate } from '../../utils/formatters'
@@ -21,6 +22,7 @@ const PAGE_SIZE = 10
 export default function AdminUsers() {
   const { user: currentUser } = useAuth()
   const [users, setUsers] = useState([])
+  const [departments, setDepartments] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [role, setRole] = useState('')
@@ -35,6 +37,7 @@ export default function AdminUsers() {
     setLoading(false)
   }
   useEffect(() => { load() }, [])
+  useEffect(() => { departmentService.getAll().then(setDepartments).catch((error) => toast.error(error.message)) }, [])
 
   const filtered = useMemo(() => {
     let result = users
@@ -63,6 +66,12 @@ export default function AdminUsers() {
     load()
   }
 
+  async function changeDepartment(u, department) {
+    await userService.updateUser(u.id, { department: department || null }, currentUser.name)
+    toast.success(`${u.name}'s department updated.`)
+    load()
+  }
+
   return (
     <DashboardLayout items={adminNav} title="User Management">
       <div className="mb-5 flex flex-col gap-3 sm:flex-row">
@@ -79,7 +88,7 @@ export default function AdminUsers() {
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:bg-slate-900 dark:text-slate-400">
-              <tr><th className="px-4 py-3">User</th><th className="px-4 py-3">Role</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Joined</th><th className="px-4 py-3 text-right">Actions</th></tr>
+              <tr><th className="px-4 py-3">User</th><th className="px-4 py-3">Role / Department</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Joined</th><th className="px-4 py-3 text-right">Actions</th></tr>
             </thead>
             <tbody className="divide-y divide-slate-100 bg-white dark:divide-slate-800 dark:bg-slate-900">
               {loading ? Array.from({ length: 5 }).map((_, i) => <TableRowSkeleton key={i} cols={5} />) : paged.map((u) => (
@@ -94,6 +103,7 @@ export default function AdminUsers() {
                     <select value={u.role} onChange={(e) => changeRole(u, e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900">
                       <option value="CITIZEN">Citizen</option><option value="AUTHORITY">Authority</option><option value="ADMIN">Admin</option>
                     </select>
+                    {u.role === 'AUTHORITY' && <select aria-label={`Department for ${u.name}`} value={u.department || ''} onChange={(e) => changeDepartment(u, e.target.value)} className="mt-2 block max-w-full rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs dark:border-slate-700 dark:bg-slate-900"><option value="">Unassigned department</option>{departments.map((department) => <option key={department.id} value={department.id}>{department.name}</option>)}</select>}
                   </td>
                   <td className="px-4 py-3"><Badge color={u.status === 'ACTIVE' ? 'green' : 'red'}>{u.status}</Badge></td>
                   <td className="px-4 py-3 text-slate-500 dark:text-slate-400">{formatDate(u.joinedAt)}</td>

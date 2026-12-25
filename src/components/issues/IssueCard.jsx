@@ -50,7 +50,7 @@ export default function IssueCard({ issue, view = 'grid' }) {
           <div className="flex items-center gap-2 text-xs text-slate-400">
             <span className="font-mono font-semibold text-civic-600 dark:text-civic-400">{issue.id}</span>
             <span>·</span>
-            <span>{category?.name}</span>
+            <span>{issue.categoryName || category?.name || issue.category}</span>
           </div>
           <h3 className="mt-1.5 line-clamp-2 font-semibold text-slate-900 dark:text-white">{issue.title}</h3>
           <p className="mt-1.5 flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">

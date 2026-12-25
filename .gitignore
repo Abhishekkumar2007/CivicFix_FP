@@ -1,5 +1,7 @@
 # Dependency directories
 node_modules/
+data/
+server/supabase-ca.crt
 
 # Build output
 dist/
