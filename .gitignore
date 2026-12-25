@@ -1,0 +1,26 @@
+# Dependency directories
+node_modules/
+data/
+server/supabase-ca.crt
+
+# Build output
+dist/
+
+# Environment variables
+.env
+
+# System files
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Optional: IDE/editor settings
+.vscode/
+.idea/
+
+# Optional: OS-specific files
+Thumbs.db
