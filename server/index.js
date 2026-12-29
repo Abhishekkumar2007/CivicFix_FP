@@ -8,6 +8,10 @@ import { CATEGORIES } from '../src/constants/index.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Add your Supabase PostgreSQL connection string to .env.')
+const aiApiKey=process.env.AI_API_KEY||process.env.OPENAI_API_KEY
+const aiBaseUrl=(process.env.AI_API_BASE_URL||'https://api.openai.com/v1').replace(/\/$/,'')
+const aiModel=process.env.AI_MODEL||process.env.OPENAI_MODEL||'gpt-6-luna'
+const aiHeaders={Authorization:`Bearer ${aiApiKey||''}`,'Content-Type':'application/json',...(aiBaseUrl.includes('openrouter.ai')?{'HTTP-Referer':process.env.APP_PUBLIC_URL||'http://localhost:5173','X-Title':'CivicFix Setu'}:{})}
 const storageConfig={url:process.env.SUPABASE_URL?.replace(/\/$/,''),key:process.env.SUPABASE_SERVICE_ROLE_KEY,bucket:process.env.SUPABASE_STORAGE_BUCKET||'civicfix-issue-photos'}
 if(process.env.NODE_ENV==='production'&&(!storageConfig.url||!storageConfig.key))throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production for issue photo uploads.')
 const { Pool } = pg
@@ -184,17 +188,17 @@ async function handle(req, res) {
 
   if(path==='/api/assistant/issue-draft'&&method==='POST'){
     requireUser(user)
-    if(!process.env.OPENAI_API_KEY)throw Object.assign(new Error('AI assistant is not configured yet.'),{status:503})
+    if(!aiApiKey)throw Object.assign(new Error('AI assistant is not configured yet.'),{status:503})
     rateLimit(`assistant:${user.id}`,8,60*1000)
     const body=await readBody(req)
     const details=[body.title,body.description].filter((value)=>typeof value==='string'&&value.trim()).join('\n')
     const report=validateText(details,'Issue details',5,2500)
     const categories=await db.prepare('SELECT id,name FROM categories WHERE enabled=TRUE ORDER BY sort_order,name').all()
     if(!categories.length)throw Object.assign(new Error('No issue categories are available.'),{status:503})
-    const response=await fetch('https://api.openai.com/v1/responses',{
-      method:'POST',headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,'Content-Type':'application/json'},
+    const response=await fetch(`${aiBaseUrl}/responses`,{
+      method:'POST',headers:aiHeaders,
       body:JSON.stringify({
-        model:process.env.OPENAI_MODEL||'gpt-6-luna',
+        model:aiModel,
         instructions:'You help a citizen write a clear civic issue report. Use only facts the citizen provided; do not invent location, causes, dates, injuries, or impact. Correct spelling and make the description concise and factual. Suggest one category only from the supplied list. Choose severity conservatively: LOW for minor inconvenience, MEDIUM for ordinary maintenance, HIGH for a clear safety concern, CRITICAL only for immediate danger. Return only a JSON object with title, description, categoryId, severity. Keep the response in the same language as the citizen.',
         input:JSON.stringify({report,categories}),max_output_tokens:350,
       }),
@@ -209,7 +213,7 @@ async function handle(req, res) {
     return send(res,200,{title:validateText(draft.title,'Suggested title',5,120),description:validateText(draft.description,'Suggested description',10,3000),categoryId:category.id,severity:['LOW','MEDIUM','HIGH','CRITICAL'].includes(draft.severity)?draft.severity:'MEDIUM'})
   }
   if(path==='/api/assistant/chat'&&method==='POST'){
-    if(!process.env.OPENAI_API_KEY)throw Object.assign(new Error('Setu is not configured yet.'),{status:503})
+    if(!aiApiKey)throw Object.assign(new Error('Setu is not configured yet.'),{status:503})
     rateLimit(`setu:${user?.id||req.socket.remoteAddress}`,12,60*1000)
     const body=await readBody(req)
     if(!Array.isArray(body.messages)||body.messages.length<1)throw Object.assign(new Error('Send a message to Setu.'),{status:400})
@@ -228,10 +232,10 @@ async function handle(req, res) {
         reportedAt:row.reported_at,updatedAt:row.updated_at,
       }:{id:reportId,notFound:true})
     }
-    const response=await fetch('https://api.openai.com/v1/responses',{
-      method:'POST',headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,'Content-Type':'application/json'},
+    const response=await fetch(`${aiBaseUrl}/responses`,{
+      method:'POST',headers:aiHeaders,
       body:JSON.stringify({
-        model:process.env.OPENAI_MODEL||'gpt-6-luna',
+        model:aiModel,
         instructions:`You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You cannot change, assign, or submit reports. Use the trusted database context below to answer questions about report IDs. If an ID is marked notFound, say you could not find that report. Never invent report details or claim an issue has been resolved unless its status says RESOLVED or CLOSED. Do not reveal personal information. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.\n\nTrusted public report context: ${JSON.stringify(reportContext)}`,
         input:messages,max_output_tokens:400,
       }),
