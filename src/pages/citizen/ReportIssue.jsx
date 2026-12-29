@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import {
   Check, ChevronRight, ChevronLeft, MapPin, Navigation, Search as SearchIcon,
   Construction, Route, Lightbulb, Trash2, Droplets, Waves, CircleDashed, TrafficCone,
-  DoorClosed, Ban, Footprints, MoreHorizontal, PartyPopper,
+  DoorClosed, Ban, Footprints, MoreHorizontal, PartyPopper, Sparkles,
 } from 'lucide-react'
 import PublicLayout from '../../components/layout/PublicLayout'
 import Card from '../../components/ui/Card'
@@ -24,6 +24,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useIssues } from '../../context/IssueContext'
 import { classNames, calculatePriority } from '../../utils/helpers'
 import { categoryService } from '../../services/categoryService'
+import { assistantService } from '../../services/assistantService'
 
 const ICONS = { Construction, Route, Lightbulb, Trash2, Droplets, Waves, CircleDashed, TrafficCone, DoorClosed, Ban, Footprints, MoreHorizontal }
 const STEPS = ['Category', 'Details', 'Photos', 'Location', 'Review']
@@ -40,11 +41,35 @@ export default function ReportIssue() {
   const [locationMethod, setLocationMethod] = useState('map')
   const [submitted, setSubmitted] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const [drafting, setDrafting] = useState(false)
+  const [assistantDraft, setAssistantDraft] = useState(null)
 
   useEffect(() => { categoryService.getAll().then((items) => setCategories(items.filter((item) => item.enabled))).catch(() => {}) }, [])
 
-  const { register, handleSubmit, watch, formState: { errors }, trigger } = useForm({ resolver: zodResolver(issueDetailsSchema) })
+  const { register, handleSubmit, watch, setValue, formState: { errors }, trigger } = useForm({ resolver: zodResolver(issueDetailsSchema) })
   const details = watch()
+
+  async function createAssistantDraft() {
+    setDrafting(true)
+    try {
+      const result = await assistantService.draftIssue({ title: details.title || '', description: details.description || '' })
+      setAssistantDraft(result)
+    } catch (error) {
+      toast.error(error.message || 'AI assistant could not prepare a draft.')
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  function applyAssistantDraft() {
+    if (!assistantDraft) return
+    setValue('title', assistantDraft.title, { shouldDirty: true, shouldValidate: true })
+    setValue('description', assistantDraft.description, { shouldDirty: true, shouldValidate: true })
+    setValue('severity', assistantDraft.severity, { shouldDirty: true, shouldValidate: true })
+    setCategory(assistantDraft.categoryId)
+    setAssistantDraft(null)
+    toast.success('AI suggestions applied. Review the report before submitting.')
+  }
 
   async function goNext() {
     if (step === 0 && !category) { toast.error('Please select a category to continue.'); return }
@@ -183,6 +208,18 @@ export default function ReportIssue() {
               <h2 className="font-semibold text-slate-900 dark:text-white">Problem details</h2>
               <Input label="Title" placeholder="e.g. Large pothole on University Road" error={errors.title?.message} {...register('title')} />
               <Textarea label="Description" rows={5} placeholder="Describe the issue, when you noticed it, and why it matters…" error={errors.description?.message} {...register('description')} />
+              <Button type="button" variant="outline" icon={Sparkles} loading={drafting} onClick={createAssistantDraft} disabled={drafting || (!details.title?.trim() && !details.description?.trim())}>
+                Improve with AI
+              </Button>
+              {assistantDraft && (
+                <div className="space-y-3 rounded-xl border border-civic-200 bg-civic-50/70 p-4 dark:border-civic-900 dark:bg-civic-950/30">
+                  <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white"><Sparkles className="h-4 w-4 text-civic-600" />Suggested draft — review before applying</div>
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200">{assistantDraft.title}</p>
+                  <p className="whitespace-pre-wrap text-sm text-slate-600 dark:text-slate-300">{assistantDraft.description}</p>
+                  <p className="text-xs text-slate-500">Category: {categories.find((item) => item.id === assistantDraft.categoryId)?.name || assistantDraft.categoryId} · Severity: {assistantDraft.severity}</p>
+                  <Button type="button" size="sm" onClick={applyAssistantDraft}>Apply suggestions</Button>
+                </div>
+              )}
               <Select label="Severity" placeholder="Select severity level" error={errors.severity?.message} {...register('severity')}>
                 <option value="LOW">Low — minor inconvenience</option>
                 <option value="MEDIUM">Medium — noticeable problem</option>

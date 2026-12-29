@@ -123,6 +123,18 @@ npm run build
 npm run preview   # optional: preview the production build locally
 ```
 
+## Deploying the application
+
+The Node API can serve the built frontend and the `/api` endpoints from the same origin. For a single-service deployment (for example, Render Web Service), use:
+
+- Build command: `npm ci && npm run build`
+- Start command: `npm start`
+- Health check path: `/api/health`
+
+Configure these environment variables in the hosting dashboard (do not commit them): `DATABASE_URL`, `DATABASE_SSL_ROOT_CERT` (paste the Supabase CA certificate PEM, or provide a certificate file path), `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET=civicfix-issue-photos`, `OPENAI_API_KEY`, `OPENAI_MODEL=gpt-6-luna`, `NODE_ENV=production`, `CIVICFIX_ADMIN_EMAIL`, `CIVICFIX_ADMIN_NAME`, `CIVICFIX_ADMIN_CITY`, and a unique `CIVICFIX_ADMIN_PASSWORD` of at least 14 characters. The first startup creates the administrator if that email is not already present. The production app uses same-origin `/api` requests, so no separate frontend API URL or cross-site cookie setup is needed.
+
+Before inviting the public, create a **public** Supabase Storage bucket named `civicfix-issue-photos`, configure a custom domain and HTTPS, confirm Supabase backups and access controls, and use a dedicated production database. The API uploads issue photos to that bucket using the service-role key and saves only public URLs in PostgreSQL. Never expose the service-role key to the browser or commit it to Git.
+
 ## Supabase setup
 
 1. In Supabase, click **Connect** in your project and copy the PostgreSQL URI. This is a long-running Node API, so use **Direct connection** when reachable; otherwise use **Session pooler**.
