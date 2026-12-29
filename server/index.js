@@ -218,11 +218,21 @@ async function handle(req, res) {
       return {role:message.role,content:validateText(message.content,'Message',1,1200)}
     })
     if(messages[messages.length-1].role!=='user')throw Object.assign(new Error('Send a new message to Setu.'),{status:400})
+    const reportIds=[...new Set(messages.filter((message)=>message.role==='user').flatMap((message)=>message.content.match(/\bCF-\d{4}-[A-F0-9]{6}\b/gi)||[]).map((value)=>value.toUpperCase()))].slice(0,3)
+    const reportContext=[]
+    for(const reportId of reportIds){
+      const row=await oneIssue(reportId)
+      reportContext.push(row?{
+        id:row.id,title:row.title,description:row.description,category:row.category_name||row.category,
+        status:row.status,priority:row.priority,city:row.city,state:row.state,address:row.address,
+        reportedAt:row.reported_at,updatedAt:row.updated_at,
+      }:{id:reportId,notFound:true})
+    }
     const response=await fetch('https://api.openai.com/v1/responses',{
       method:'POST',headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,'Content-Type':'application/json'},
       body:JSON.stringify({
         model:process.env.OPENAI_MODEL||'gpt-6-luna',
-        instructions:'You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You do not have access to live reports, accounts, municipal systems, or the ability to submit or change anything. Never claim that an issue has been filed, assigned, or resolved. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.',
+        instructions:`You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You cannot change, assign, or submit reports. Use the trusted database context below to answer questions about report IDs. If an ID is marked notFound, say you could not find that report. Never invent report details or claim an issue has been resolved unless its status says RESOLVED or CLOSED. Do not reveal personal information. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.\n\nTrusted public report context: ${JSON.stringify(reportContext)}`,
         input:messages,max_output_tokens:400,
       }),
     })
