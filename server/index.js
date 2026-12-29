@@ -208,12 +208,14 @@ async function handle(req, res) {
     const report=validateText(details,'Issue details',5,2500)
     const categories=await db.prepare('SELECT id,name FROM categories WHERE enabled=TRUE ORDER BY sort_order,name').all()
     if(!categories.length)throw Object.assign(new Error('No issue categories are available.'),{status:503})
-    const response=await fetch(`${aiBaseUrl}/responses`,{
+    const response=await fetch(`${aiBaseUrl}/chat/completions`,{
       method:'POST',headers:aiHeaders,
       body:JSON.stringify({
         model:aiModel,
-        instructions:'You help a citizen write a clear civic issue report. Use only facts the citizen provided; do not invent location, causes, dates, injuries, or impact. Correct spelling and make the description concise and factual. Suggest one category only from the supplied list. Choose severity conservatively: LOW for minor inconvenience, MEDIUM for ordinary maintenance, HIGH for a clear safety concern, CRITICAL only for immediate danger. Return only a JSON object with title, description, categoryId, severity. Keep the response in the same language as the citizen.',
-        input:JSON.stringify({report,categories}),max_output_tokens:350,
+        messages:[
+          {role:'system',content:'You help a citizen write a clear civic issue report. Use only facts the citizen provided; do not invent location, causes, dates, injuries, or impact. Correct spelling and make the description concise and factual. Suggest one category only from the supplied list. Choose severity conservatively: LOW for minor inconvenience, MEDIUM for ordinary maintenance, HIGH for a clear safety concern, CRITICAL only for immediate danger. Return only a JSON object with title, description, categoryId, severity. Keep the response in the same language as the citizen.'},
+          {role:'user',content:JSON.stringify({report,categories})},
+        ],max_tokens:350,
       }),
     })
     if(!response.ok){const detail=await response.text();console.error('AI issue draft request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('AI assistant could not prepare a draft. Please try again.'),{status:502})}
@@ -246,12 +248,12 @@ async function handle(req, res) {
         reportedAt:row.reported_at,updatedAt:row.updated_at,
       }:{id:reportId,notFound:true})
     }
-    const response=await fetch(`${aiBaseUrl}/responses`,{
+    const response=await fetch(`${aiBaseUrl}/chat/completions`,{
       method:'POST',headers:aiHeaders,
       body:JSON.stringify({
         model:aiModel,
         instructions:`You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You cannot change, assign, or submit reports. Use the trusted database context below to answer questions about report IDs. If an ID is marked notFound, say you could not find that report. Never invent report details or claim an issue has been resolved unless its status says RESOLVED or CLOSED. Do not reveal personal information. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.\n\nTrusted public report context: ${JSON.stringify(reportContext)}`,
-        input:messages,max_output_tokens:400,
+        messages:[{role:'system',content:`You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You cannot change, assign, or submit reports. Use the trusted database context below to answer questions about report IDs. If an ID is marked notFound, say you could not find that report. Never invent report details or claim an issue has been resolved unless its status says RESOLVED or CLOSED. Do not reveal personal information. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.\n\nTrusted public report context: ${JSON.stringify(reportContext)}`},...messages],max_tokens:400,
       }),
     })
     if(!response.ok){const detail=await response.text();console.error('Setu chat request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('Setu is temporarily unavailable. Please try again.'),{status:502})}
