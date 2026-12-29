@@ -115,6 +115,19 @@ function validateText(value, label, min, max) {
   if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max) throw Object.assign(new Error(`${label} must be between ${min} and ${max} characters.`), { status: 400 })
   return value.trim()
 }
+function aiResponseText(result){
+  const content=result.output?.flatMap((item)=>item.content||[]).filter((item)=>item.type==='output_text'||item.type==='text').map((item)=>item.text).filter(Boolean).join('\n')
+  if(content)return content.trim()
+  const choice=result.choices?.[0]?.message?.content
+  if(typeof choice==='string')return choice.trim()
+  if(Array.isArray(choice))return choice.map((item)=>item.text||'').filter(Boolean).join('\n').trim()
+  return ''
+}
+function checkAiResult(result,feature){
+  const providerError=result.error||result.choices?.[0]?.error
+  if(providerError){console.error(`${feature} provider error:`,providerError.code||providerError.type||'unknown',providerError.message||'No details');throw Object.assign(new Error(`${feature} could not prepare a reply. Please try again.`),{status:502})}
+  if(result.status&&result.status!=='completed'&&result.status!=='succeeded')throw Object.assign(new Error(`${feature} could not prepare a reply (${result.status}). Please try again.`),{status:502})
+}
 async function storeIssueImages(images,issueId){
   if(!storageConfig.url||!storageConfig.key)return images
   const stored=[]
@@ -203,9 +216,10 @@ async function handle(req, res) {
         input:JSON.stringify({report,categories}),max_output_tokens:350,
       }),
     })
-    if(!response.ok){const detail=await response.text();console.error('OpenAI issue draft request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('AI assistant could not prepare a draft. Please try again.'),{status:502})}
+    if(!response.ok){const detail=await response.text();console.error('AI issue draft request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('AI assistant could not prepare a draft. Please try again.'),{status:502})}
     const result=await response.json()
-    const output=result.output?.flatMap((item)=>item.content||[]).find((item)=>item.type==='output_text')?.text
+    checkAiResult(result,'Setu draft')
+    const output=aiResponseText(result)
     let draft
     try{draft=JSON.parse(output||'')}catch{throw Object.assign(new Error('AI assistant returned an unreadable draft. Please try again.'),{status:502})}
     const category=categories.find((item)=>item.id===draft.categoryId)
@@ -242,7 +256,8 @@ async function handle(req, res) {
     })
     if(!response.ok){const detail=await response.text();console.error('Setu chat request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('Setu is temporarily unavailable. Please try again.'),{status:502})}
     const result=await response.json()
-    const reply=result.output?.flatMap((item)=>item.content||[]).find((item)=>item.type==='output_text')?.text?.trim()
+    checkAiResult(result,'Setu chat')
+    const reply=aiResponseText(result)
     if(!reply)throw Object.assign(new Error('Setu could not prepare a reply. Please try again.'),{status:502})
     return send(res,200,{reply})
   }
