@@ -8,9 +8,9 @@ import { CATEGORIES } from '../src/constants/index.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Add your Supabase PostgreSQL connection string to .env.')
-const aiApiKey=process.env.AI_API_KEY||process.env.OPENAI_API_KEY
-const aiBaseUrl=(process.env.AI_API_BASE_URL||'https://api.openai.com/v1').replace(/\/$/,'')
-const aiModel=process.env.AI_MODEL||process.env.OPENAI_MODEL||'gpt-6-luna'
+const aiApiKey=process.env.AI_API_KEY
+const aiBaseUrl=(process.env.AI_API_BASE_URL||'https://openrouter.ai/api/v1').replace(/\/$/,'')
+const aiModel=process.env.AI_MODEL||'openrouter/free'
 const aiHeaders={Authorization:`Bearer ${aiApiKey||''}`,'Content-Type':'application/json',...(aiBaseUrl.includes('openrouter.ai')?{'HTTP-Referer':process.env.APP_PUBLIC_URL||'http://localhost:5173','X-Title':'CivicFix Setu'}:{})}
 const storageConfig={url:process.env.SUPABASE_URL?.replace(/\/$/,''),key:process.env.SUPABASE_SERVICE_ROLE_KEY,bucket:process.env.SUPABASE_STORAGE_BUCKET||'civicfix-issue-photos'}
 if(process.env.NODE_ENV==='production'&&(!storageConfig.url||!storageConfig.key))throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production for issue photo uploads.')
