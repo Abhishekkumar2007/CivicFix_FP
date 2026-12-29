@@ -208,6 +208,30 @@ async function handle(req, res) {
     if(!category)throw Object.assign(new Error('AI assistant suggested an unavailable category. Please try again.'),{status:502})
     return send(res,200,{title:validateText(draft.title,'Suggested title',5,120),description:validateText(draft.description,'Suggested description',10,3000),categoryId:category.id,severity:['LOW','MEDIUM','HIGH','CRITICAL'].includes(draft.severity)?draft.severity:'MEDIUM'})
   }
+  if(path==='/api/assistant/chat'&&method==='POST'){
+    if(!process.env.OPENAI_API_KEY)throw Object.assign(new Error('Setu is not configured yet.'),{status:503})
+    rateLimit(`setu:${user?.id||req.socket.remoteAddress}`,12,60*1000)
+    const body=await readBody(req)
+    if(!Array.isArray(body.messages)||body.messages.length<1)throw Object.assign(new Error('Send a message to Setu.'),{status:400})
+    const messages=body.messages.slice(-12).map((message)=>{
+      if(!message||!['user','assistant'].includes(message.role))throw Object.assign(new Error('Invalid chat message.'),{status:400})
+      return {role:message.role,content:validateText(message.content,'Message',1,1200)}
+    })
+    if(messages[messages.length-1].role!=='user')throw Object.assign(new Error('Send a new message to Setu.'),{status:400})
+    const response=await fetch('https://api.openai.com/v1/responses',{
+      method:'POST',headers:{Authorization:`Bearer ${process.env.OPENAI_API_KEY}`,'Content-Type':'application/json'},
+      body:JSON.stringify({
+        model:process.env.OPENAI_MODEL||'gpt-6-luna',
+        instructions:'You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You do not have access to live reports, accounts, municipal systems, or the ability to submit or change anything. Never claim that an issue has been filed, assigned, or resolved. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.',
+        input:messages,max_output_tokens:400,
+      }),
+    })
+    if(!response.ok){const detail=await response.text();console.error('Setu chat request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('Setu is temporarily unavailable. Please try again.'),{status:502})}
+    const result=await response.json()
+    const reply=result.output?.flatMap((item)=>item.content||[]).find((item)=>item.type==='output_text')?.text?.trim()
+    if(!reply)throw Object.assign(new Error('Setu could not prepare a reply. Please try again.'),{status:502})
+    return send(res,200,{reply})
+  }
 
   if (path === '/api/issues' && method === 'GET') {
     let rows = (await db.prepare('SELECT i.*,c.name AS category_name FROM issues i LEFT JOIN categories c ON c.id=i.category ORDER BY i.reported_at DESC').all()).map(issueFromRow)
