@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext'
 import { IssueProvider } from './context/IssueContext'
 import { NotificationProvider } from './context/NotificationContext'
 import ErrorBoundary from './components/common/ErrorBoundary'
+import SetuAssistant from './components/common/SetuAssistant'
 import AppRoutes from './routes/AppRoutes'
 
 export default function App() {
@@ -15,6 +16,7 @@ export default function App() {
           <NotificationProvider>
             <IssueProvider>
               <AppRoutes />
+              <SetuAssistant />
               <Toaster position="top-right" richColors closeButton />
             </IssueProvider>
           </NotificationProvider>

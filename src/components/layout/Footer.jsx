@@ -1,6 +1,6 @@
 import React from 'react'
 import { Link } from 'react-router-dom'
-import { Github, Twitter, Mail } from 'lucide-react'
+import { Github, Linkedin, Mail } from 'lucide-react'
 import Logo from './Logo'
 
 const columns = [
@@ -20,9 +20,9 @@ export default function Footer() {
               A civic-tech platform that helps citizens report local infrastructure problems and track them to resolution.
             </p>
             <div className="mt-4 flex gap-3">
-              <a href="#" aria-label="Twitter" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"><Twitter className="h-4 w-4" /></a>
-              <a href="#" aria-label="GitHub" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"><Github className="h-4 w-4" /></a>
-              <a href="#" aria-label="Email" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"><Mail className="h-4 w-4" /></a>
+              <a href="https://www.linkedin.com/in/abhishek-kumar-9643a1262" aria-label="LinkedIn" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"><Linkedin className="h-4 w-4" /></a>
+              <a href="https://github.com/Abhishekkumar2007" aria-label="GitHub" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"><Github className="h-4 w-4" /></a>
+              <a href="mailto:kumarabhishek81457@gmail.com" aria-label="Email" className="flex h-9 w-9 items-center justify-center rounded-lg bg-slate-100 text-slate-500 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"><Mail className="h-4 w-4" /></a>
             </div>
           </div>
           {columns.map((col) => (

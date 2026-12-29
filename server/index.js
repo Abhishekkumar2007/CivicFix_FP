@@ -1,16 +1,25 @@
 import { createServer } from 'node:http'
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { readFileSync, existsSync } from 'node:fs'
+import { dirname, extname, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import pg from 'pg'
 import { CATEGORIES } from '../src/constants/index.js'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required. Add your Supabase PostgreSQL connection string to .env.')
+const aiApiKey=process.env.AI_API_KEY
+const aiBaseUrl=(process.env.AI_API_BASE_URL||'https://openrouter.ai/api/v1').replace(/\/$/,'')
+const aiModel=process.env.AI_MODEL||'openrouter/free'
+const aiHeaders={Authorization:`Bearer ${aiApiKey||''}`,'Content-Type':'application/json',...(aiBaseUrl.includes('openrouter.ai')?{'HTTP-Referer':process.env.APP_PUBLIC_URL||'http://localhost:5173','X-Title':'CivicFix Setu'}:{})}
+const storageConfig={url:process.env.SUPABASE_URL?.replace(/\/$/,''),key:process.env.SUPABASE_SERVICE_ROLE_KEY,bucket:process.env.SUPABASE_STORAGE_BUCKET||'civicfix-issue-photos'}
+if(process.env.NODE_ENV==='production'&&(!storageConfig.url||!storageConfig.key))throw new Error('SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required in production for issue photo uploads.')
 const { Pool } = pg
 const ssl = { rejectUnauthorized: true }
-if (process.env.DATABASE_SSL_ROOT_CERT) ssl.ca = readFileSync(resolve(root, process.env.DATABASE_SSL_ROOT_CERT), 'utf8')
+if (process.env.DATABASE_SSL_ROOT_CERT) {
+  const certificate = process.env.DATABASE_SSL_ROOT_CERT.trim()
+  ssl.ca = certificate.startsWith('-----BEGIN CERTIFICATE-----') ? certificate : readFileSync(resolve(root, certificate), 'utf8')
+}
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 10, idleTimeoutMillis: 30000, connectionTimeoutMillis: 10000, ssl })
 pool.on('error', (error) => console.error('PostgreSQL pool error:', error))
 const schema = readFileSync(resolve(root, 'server/schema.sql'), 'utf8')
@@ -106,6 +115,36 @@ function validateText(value, label, min, max) {
   if (typeof value !== 'string' || value.trim().length < min || value.trim().length > max) throw Object.assign(new Error(`${label} must be between ${min} and ${max} characters.`), { status: 400 })
   return value.trim()
 }
+function aiResponseText(result){
+  const content=result.output?.flatMap((item)=>item.content||[]).filter((item)=>item.type==='output_text'||item.type==='text').map((item)=>item.text).filter(Boolean).join('\n')
+  if(content)return content.trim()
+  const choice=result.choices?.[0]?.message?.content
+  if(typeof choice==='string')return choice.trim()
+  if(Array.isArray(choice))return choice.map((item)=>item.text||'').filter(Boolean).join('\n').trim()
+  return ''
+}
+function checkAiResult(result,feature){
+  const providerError=result.error||result.choices?.[0]?.error
+  if(providerError){console.error(`${feature} provider error:`,providerError.code||providerError.type||'unknown',providerError.message||'No details');throw Object.assign(new Error(`${feature} could not prepare a reply. Please try again.`),{status:502})}
+  if(result.status&&result.status!=='completed'&&result.status!=='succeeded')throw Object.assign(new Error(`${feature} could not prepare a reply (${result.status}). Please try again.`),{status:502})
+}
+async function storeIssueImages(images,issueId){
+  if(!storageConfig.url||!storageConfig.key)return images
+  const stored=[]
+  for(const image of images){
+    const match=image.match(/^data:image\/(webp|jpeg|png);base64,([A-Za-z0-9+/]+=*)$/)
+    if(!match)throw Object.assign(new Error('An uploaded image is invalid.'),{status:400})
+    const extension=match[1]==='jpeg'?'jpg':match[1]
+    const objectPath=`issues/${issueId}/${randomBytes(12).toString('hex')}.${extension}`
+    const encodedPath=objectPath.split('/').map(encodeURIComponent).join('/')
+    const response=await fetch(`${storageConfig.url}/storage/v1/object/${encodeURIComponent(storageConfig.bucket)}/${encodedPath}`,{
+      method:'POST',headers:{apikey:storageConfig.key,Authorization:`Bearer ${storageConfig.key}`,'Content-Type':`image/${match[1]}`,'x-upsert':'false'},body:Buffer.from(match[2],'base64')
+    })
+    if(!response.ok){const detail=await response.text();console.error('Supabase Storage upload failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('Photo upload failed. Please try again.'),{status:502})}
+    stored.push(`${storageConfig.url}/storage/v1/object/public/${encodeURIComponent(storageConfig.bucket)}/${encodedPath}`)
+  }
+  return stored
+}
 
 async function handle(req, res) {
   const url = new URL(req.url, 'http://localhost')
@@ -160,6 +199,74 @@ async function handle(req, res) {
     return send(res,200,{user:safeUser(await db.prepare('SELECT * FROM users WHERE id=?').get(user.id))})
   }
 
+  if(path==='/api/assistant/issue-draft'&&method==='POST'){
+    requireUser(user)
+    if(!aiApiKey)throw Object.assign(new Error('AI assistant is not configured yet.'),{status:503})
+    rateLimit(`assistant:${user.id}`,8,60*1000)
+    const body=await readBody(req)
+    const details=[body.title,body.description].filter((value)=>typeof value==='string'&&value.trim()).join('\n')
+    const report=validateText(details,'Issue details',5,2500)
+    const categories=await db.prepare('SELECT id,name FROM categories WHERE enabled=TRUE ORDER BY sort_order,name').all()
+    if(!categories.length)throw Object.assign(new Error('No issue categories are available.'),{status:503})
+    const response=await fetch(`${aiBaseUrl}/chat/completions`,{
+      method:'POST',headers:aiHeaders,
+      body:JSON.stringify({
+        model:aiModel,
+        messages:[
+          {role:'system',content:'You help a citizen write a clear civic issue report. Use only facts the citizen provided; do not invent location, causes, dates, injuries, or impact. Correct spelling and make the description concise and factual. Suggest one category only from the supplied list. Choose severity conservatively: LOW for minor inconvenience, MEDIUM for ordinary maintenance, HIGH for a clear safety concern, CRITICAL only for immediate danger. Return only a JSON object with title, description, categoryId, severity. Keep the response in the same language as the citizen.'},
+          {role:'user',content:JSON.stringify({report,categories})},
+        ],max_tokens:350,
+      }),
+    })
+    if(!response.ok){const detail=await response.text();console.error('AI issue draft request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('AI assistant could not prepare a draft. Please try again.'),{status:502})}
+    const result=await response.json()
+    checkAiResult(result,'Setu draft')
+    const output=aiResponseText(result)
+    let draft
+    try{draft=JSON.parse(output||'')}catch{throw Object.assign(new Error('AI assistant returned an unreadable draft. Please try again.'),{status:502})}
+    const category=categories.find((item)=>item.id===draft.categoryId)
+    if(!category)throw Object.assign(new Error('AI assistant suggested an unavailable category. Please try again.'),{status:502})
+    return send(res,200,{title:validateText(draft.title,'Suggested title',5,120),description:validateText(draft.description,'Suggested description',10,3000),categoryId:category.id,severity:['LOW','MEDIUM','HIGH','CRITICAL'].includes(draft.severity)?draft.severity:'MEDIUM'})
+  }
+  if(path==='/api/assistant/chat'&&method==='POST'){
+    if(!aiApiKey)throw Object.assign(new Error('Setu is not configured yet.'),{status:503})
+    rateLimit(`setu:${user?.id||req.socket.remoteAddress}`,12,60*1000)
+    const body=await readBody(req)
+    if(!Array.isArray(body.messages)||body.messages.length<1)throw Object.assign(new Error('Send a message to Setu.'),{status:400})
+    const messages=body.messages.slice(-12).map((message)=>{
+      if(!message||!['user','assistant'].includes(message.role))throw Object.assign(new Error('Invalid chat message.'),{status:400})
+      return {role:message.role,content:validateText(message.content,'Message',1,1200)}
+    })
+    if(messages[messages.length-1].role!=='user')throw Object.assign(new Error('Send a new message to Setu.'),{status:400})
+    const reportIds=[...new Set(messages.filter((message)=>message.role==='user').flatMap((message)=>message.content.match(/\bCF-\d{4}-[A-F0-9]{6}\b/gi)||[]).map((value)=>value.toUpperCase()))].slice(0,3)
+    const reportContext=[]
+    for(const reportId of reportIds){
+      const row=await oneIssue(reportId)
+      reportContext.push(row?{
+        id:row.id,title:row.title,description:row.description,category:row.category_name||row.category,
+        status:row.status,priority:row.priority,city:row.city,state:row.state,address:row.address,
+        reportedAt:row.reported_at,updatedAt:row.updated_at,
+      }:{id:reportId,notFound:true})
+    }
+    const response=await fetch(`${aiBaseUrl}/chat/completions`,{
+      method:'POST',headers:aiHeaders,
+      body:JSON.stringify({
+        model:aiModel,
+        instructions:`You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You cannot change, assign, or submit reports. Use the trusted database context below to answer questions about report IDs. If an ID is marked notFound, say you could not find that report. Never invent report details or claim an issue has been resolved unless its status says RESOLVED or CLOSED. Do not reveal personal information. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.\n\nTrusted public report context: ${JSON.stringify(reportContext)}`,
+        messages:[{role:'system',content:`You are Setu, CivicFix’s friendly civic-help assistant. Help people understand how to use CivicFix, write clear civic issue reports, and understand the app’s report statuses and authority workflow. Reply in the user’s language, keep answers concise and practical. You cannot change, assign, or submit reports. Use the trusted database context below to answer questions about report IDs. If an ID is marked notFound, say you could not find that report. Never invent report details or claim an issue has been resolved unless its status says RESOLVED or CLOSED. Do not reveal personal information. Do not ask for passwords, API keys, or sensitive personal data. If someone describes immediate danger, tell them to contact local emergency services directly; CivicFix is not an emergency service.\n\nTrusted public report context: ${JSON.stringify(reportContext)}`},...messages],max_tokens:400,
+      }),
+    })
+    if(!response.ok){const detail=await response.text();console.error('Setu chat request failed:',response.status,detail.slice(0,500));throw Object.assign(new Error('Setu is temporarily unavailable. Please try again.'),{status:502})}
+    const result=await response.json()
+    checkAiResult(result,'Setu chat')
+    const reply=aiResponseText(result)
+    if(!reply){
+      console.error('Setu response had no readable text:',JSON.stringify({object:result.object,model:result.model,status:result.status,choices:result.choices?.map((choice)=>({finishReason:choice.finish_reason,messageRole:choice.message?.role,contentType:typeof choice.message?.content,contentTypes:Array.isArray(choice.message?.content)?choice.message.content.map((part)=>part.type||typeof part):undefined,hasRefusal:Boolean(choice.message?.refusal),hasReasoning:Boolean(choice.message?.reasoning)})),outputTypes:result.output?.map((item)=>({type:item.type,contentTypes:item.content?.map((part)=>part.type||typeof part)}))}))
+      throw Object.assign(new Error('Setu could not prepare a reply. Please try again.'),{status:502})
+    }
+    return send(res,200,{reply})
+  }
+
   if (path === '/api/issues' && method === 'GET') {
     let rows = (await db.prepare('SELECT i.*,c.name AS category_name FROM issues i LEFT JOIN categories c ON c.id=i.category ORDER BY i.reported_at DESC').all()).map(issueFromRow)
     for (const key of ['category','status','priority','city']) if (url.searchParams.get(key)) rows = rows.filter((item)=>String(item[key]).toLowerCase()===url.searchParams.get(key).toLowerCase())
@@ -175,9 +282,10 @@ async function handle(req, res) {
     const category=validateText(body.category,'Category',2,80); const city=validateText(body.city || user.city,'City',1,100)
     if (!Array.isArray(body.images) || body.images.length>5 || body.images.some((image)=>typeof image!=='string'||image.length>300000||!/^data:image\/(webp|jpeg|png);base64,/.test(image))) throw Object.assign(new Error('Add up to five valid compressed images.'),{status:400})
     const issueId=`CF-${new Date().getFullYear()}-${randomBytes(3).toString('hex').toUpperCase()}`; const stamp=now()
+    const imageUrls=await storeIssueImages(body.images,issueId)
     const status='PENDING'; const severity=['LOW','MEDIUM','HIGH','CRITICAL'].includes(body.severity)?body.severity:'MEDIUM'
     const priority=severity; const history=[{status,date:stamp,description:'Report submitted and awaiting verification.'}]
-    await db.prepare('INSERT INTO issues (id,title,description,category,severity,priority,status,images,latitude,longitude,address,city,state,reported_by,reported_by_name,reported_at,updated_at,followers,history) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(issueId,title,description,category,severity,priority,status,JSON.stringify(body.images),Number.isFinite(body.latitude)?body.latitude:null,Number.isFinite(body.longitude)?body.longitude:null,String(body.address||''),city,String(body.state||''),user.id,user.name,stamp,stamp,1,JSON.stringify(history))
+    await db.prepare('INSERT INTO issues (id,title,description,category,severity,priority,status,images,latitude,longitude,address,city,state,reported_by,reported_by_name,reported_at,updated_at,followers,history) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(issueId,title,description,category,severity,priority,status,JSON.stringify(imageUrls),Number.isFinite(body.latitude)?body.latitude:null,Number.isFinite(body.longitude)?body.longitude:null,String(body.address||''),city,String(body.state||''),user.id,user.name,stamp,stamp,1,JSON.stringify(history))
     await db.prepare('INSERT INTO issue_follows (issue_id,user_id) VALUES (?,?)').run(issueId,user.id)
     await addNotification(user.id,`Your report ${issueId} has been submitted successfully.`,issueId)
     await recordAudit('ISSUE_CREATED',user.name,issueId)
@@ -209,7 +317,10 @@ async function handle(req, res) {
       }
       const previousStatus=issue.status
       if (user.role==='CITIZEN' && !(user.id===issue.reportedBy && body.status==='REOPENED' && Object.keys(changes).length===1)) throw Object.assign(new Error('Staff access required.'),{status:403})
-      if (user.role==='AUTHORITY' && issue.city && issue.city!==user.city) throw Object.assign(new Error('This issue belongs to another city.'),{status:403})
+      if (user.role==='AUTHORITY') {
+        if (issue.assignedAuthority !== user.id) throw Object.assign(new Error('This issue is not assigned to your account.'),{status:403})
+        if (changes.priority !== undefined || changes.assignedAuthority !== undefined || changes.department !== undefined) throw Object.assign(new Error('Authorities can only update the status of their assigned issues.'),{status:403})
+      }
       if (changes.status && !['PENDING','VERIFIED','ASSIGNED','IN_PROGRESS','RESOLVED','REOPENED','REJECTED','CLOSED'].includes(changes.status)) throw Object.assign(new Error('Invalid issue status.'),{status:400})
       const updatedAt=now(); const history=issue.history||[]
       if (changes.status && changes.status!==issue.status) history.push({status:changes.status,date:updatedAt,description:typeof body.note==='string'&&body.note.trim()?body.note.trim().slice(0,1000):`Status updated by ${user.name}.`})
@@ -351,7 +462,7 @@ async function handle(req, res) {
   }
   if (path === '/api/users' && method === 'GET') { requireUser(user); if(user.role!=='ADMIN')throw Object.assign(new Error('Administrator access required.'),{status:403}); return send(res,200,await db.prepare('SELECT id,name,email,role,city,department,status,created_at AS "joinedAt" FROM users ORDER BY created_at DESC').all()) }
   const userMatch=path.match(/^\/api\/users\/([^/]+)$/)
-  if (userMatch && method==='GET') { requireUser(user); const target=await db.prepare('SELECT id,name,email,role,city,department,status,created_at AS "joinedAt" FROM users WHERE id=?').get(decodeURIComponent(userMatch[1])); if(!target)return send(res,404,{error:'User not found.'}); return send(res,200,target) }
+  if (userMatch && method==='GET') { requireUser(user); const targetId=decodeURIComponent(userMatch[1]); if(user.role!=='ADMIN'&&user.id!==targetId)throw Object.assign(new Error('You can only view your own account.'),{status:403}); const target=await db.prepare('SELECT id,name,email,role,city,department,status,created_at AS "joinedAt" FROM users WHERE id=?').get(targetId); if(!target)return send(res,404,{error:'User not found.'}); return send(res,200,target) }
   if (userMatch && method==='PATCH') {
     requireUser(user); if(user.role!=='ADMIN')throw Object.assign(new Error('Administrator access required.'),{status:403})
     const targetId=decodeURIComponent(userMatch[1]);const body=await readBody(req);const allowed=['role','status','city','department'];const changes=Object.fromEntries(allowed.filter((key)=>body[key]!==undefined).map((key)=>[key==='department'?'department':key,key==='department'&&body[key]===null?null:body[key]]))
@@ -367,8 +478,24 @@ async function handle(req, res) {
   return send(res,404,{error:'Endpoint not found.'})
 }
 
+const distRoot=resolve(root,'dist')
+const contentTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.ico':'image/x-icon','.woff2':'font/woff2'}
+async function serveFrontend(req,res){
+  if(!existsSync(resolve(distRoot,'index.html')))return send(res,503,{error:'Frontend build is missing. Run npm run build before starting the production server.'})
+  let requestedPath
+  try{requestedPath=decodeURIComponent(new URL(req.url,'http://localhost').pathname)}catch{return send(res,400,{error:'Invalid URL.'})}
+  const candidate=resolve(distRoot,`.${requestedPath}`)
+  const safePath=candidate.startsWith(`${distRoot}${sep}`)?candidate:resolve(distRoot,'index.html')
+  const filePath=existsSync(safePath)?safePath:resolve(distRoot,'index.html')
+  const body=readFileSync(filePath)
+  const type=contentTypes[extname(filePath).toLowerCase()]||'application/octet-stream'
+  res.writeHead(200,{'Content-Type':type,'X-Content-Type-Options':'nosniff','Cache-Control':filePath.includes(`${sep}assets${sep}`)?'public, max-age=31536000, immutable':'no-cache'})
+  res.end(body)
+}
 const server = createServer((req,res)=>{
-  handle(req,res).catch((error)=>{
+  const pathname=new URL(req.url,'http://localhost').pathname
+  const operation=req.method==='GET'&&!pathname.startsWith('/api')?serveFrontend(req,res):handle(req,res)
+  operation.catch((error)=>{
     if (error.code==='23505') return send(res,409,{error:'That action has already been recorded.'})
     console.error(error)
     send(res,error.status||500,{error:error.status?error.message:'Server error. Please try again.'})
