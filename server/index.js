@@ -260,7 +260,10 @@ async function handle(req, res) {
     const result=await response.json()
     checkAiResult(result,'Setu chat')
     const reply=aiResponseText(result)
-    if(!reply)throw Object.assign(new Error('Setu could not prepare a reply. Please try again.'),{status:502})
+    if(!reply){
+      console.error('Setu response had no readable text:',JSON.stringify({object:result.object,model:result.model,status:result.status,choices:result.choices?.map((choice)=>({finishReason:choice.finish_reason,messageRole:choice.message?.role,contentType:typeof choice.message?.content,contentTypes:Array.isArray(choice.message?.content)?choice.message.content.map((part)=>part.type||typeof part):undefined,hasRefusal:Boolean(choice.message?.refusal),hasReasoning:Boolean(choice.message?.reasoning)})),outputTypes:result.output?.map((item)=>({type:item.type,contentTypes:item.content?.map((part)=>part.type||typeof part)}))}))
+      throw Object.assign(new Error('Setu could not prepare a reply. Please try again.'),{status:502})
+    }
     return send(res,200,{reply})
   }
 
